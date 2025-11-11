@@ -1081,3 +1081,389 @@ placeholder = "Tell Pi what to do..."
 
 ---
 
+## Complete System Architecture
+
+### Overview
+
+This section provides a holistic view of the entire AI system in the Plane application, showing how all three pipelines integrate and share common infrastructure.
+
+### High-Level Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│                         PLANE APPLICATION                           │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  ┌──────────────────────────────────────────────────────────────┐ │
+│  │                    FRONTEND LAYER                             │ │
+│  ├──────────────────────────────────────────────────────────────┤ │
+│  │                                                               │ │
+│  │  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐ │ │
+│  │  │ Issue Modal    │  │ AI Assistant   │  │ Text Editor    │ │ │
+│  │  │                │  │ Popover        │  │ "Ask Pi"       │ │ │
+│  │  │ - Title Input  │  │ - Generic Q&A  │  │ - Tone Select  │ │ │
+│  │  │ - "I'm feeling │  │ - Content      │  │ - Professional │ │ │
+│  │  │   lucky" btn   │  │   Analysis     │  │ - Casual       │ │ │
+│  │  └────────┬───────┘  └────────┬───────┘  └────────┬───────┘ │ │
+│  │           │                   │                   │          │ │
+│  │           │ Pipeline 1        │ Pipeline 2        │ Pipeline │ │
+│  │           │                   │                   │    3     │ │
+│  └───────────┼───────────────────┼───────────────────┼──────────┘ │
+│              │                   │                   │             │
+│  ┌───────────▼───────────────────▼───────────────────▼──────────┐ │
+│  │                    SERVICE LAYER                              │ │
+│  ├──────────────────────────────────────────────────────────────┤ │
+│  │                                                               │ │
+│  │  AIService:                                                   │ │
+│  │  - createGptTask()         (Pipeline 1 & 2)                  │ │
+│  │  - performEditorTask()     (Pipeline 3)                      │ │
+│  │  - prompt()                (Generic method)                  │ │
+│  │  - rephraseGrammar()       (Tone control)                    │ │
+│  │                                                               │ │
+│  └───────────┬───────────────────┬───────────────────┬──────────┘ │
+│              │                   │                   │             │
+└──────────────┼───────────────────┼───────────────────┼─────────────┘
+               │                   │                   │
+               │ HTTP POST         │ HTTP POST         │ HTTP POST
+               │                   │                   │
+┌──────────────▼───────────────────▼───────────────────▼─────────────┐
+│                         BACKEND API LAYER                           │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  ┌──────────────────────────────────────────────────────────────┐ │
+│  │                    API ENDPOINTS                              │ │
+│  ├──────────────────────────────────────────────────────────────┤ │
+│  │                                                               │ │
+│  │  POST /api/workspaces/{slug}/ai-assistant/                   │ │
+│  │  ├─> Used by: Pipeline 1 & 2                                 │ │
+│  │  ├─> Handler: WorkspaceGPTIntegrationEndpoint                │ │
+│  │  └─> Payload: { task, prompt }                               │ │
+│  │                                                               │ │
+│  │  POST /api/workspaces/{slug}/projects/{id}/ai-assistant/     │ │
+│  │  ├─> Used by: Project-level requests                         │ │
+│  │  ├─> Handler: GPTIntegrationEndpoint                         │ │
+│  │  └─> Payload: { task, prompt }                               │ │
+│  │                                                               │ │
+│  │  POST /api/workspaces/{slug}/rephrase-grammar/               │ │
+│  │  ├─> Used by: Pipeline 3                                     │ │
+│  │  ├─> Handler: RephrasGrammarEndpoint (tone-aware)            │ │
+│  │  └─> Payload: { task, text_input, casual_score,              │ │
+│  │                  formal_score }                               │ │
+│  │                                                               │ │
+│  └───────────────────────────┬──────────────────────────────────┘ │
+│                              │                                     │
+│  ┌───────────────────────────▼──────────────────────────────────┐ │
+│  │                SHARED PROCESSING LOGIC                        │ │
+│  ├──────────────────────────────────────────────────────────────┤ │
+│  │                                                               │ │
+│  │  1. Permission Validation                                     │ │
+│  │     - Check user role (ADMIN or MEMBER)                      │ │
+│  │     - Verify workspace/project access                        │ │
+│  │                                                               │ │
+│  │  2. Rate Limiting                                             │ │
+│  │     - Check request count (50/month/user)                    │ │
+│  │     - Increment counter                                       │ │
+│  │     - Return 429 if exceeded                                  │ │
+│  │                                                               │ │
+│  │  3. Prompt Construction                                       │ │
+│  │     - Concatenate: final_text = task + "\n" + prompt         │ │
+│  │     - Add tone context if applicable                          │ │
+│  │     - Format as LLM message                                   │ │
+│  │                                                               │ │
+│  └───────────────────────────┬──────────────────────────────────┘ │
+│                              │                                     │
+└──────────────────────────────┼─────────────────────────────────────┘
+                               │
+┌──────────────────────────────▼─────────────────────────────────────┐
+│                    LLM PROVIDER INTEGRATION                         │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  ┌──────────────┐      ┌──────────────┐      ┌──────────────┐    │
+│  │   OpenAI     │      │  Anthropic   │      │   Google     │    │
+│  │              │      │   Claude     │      │   Gemini     │    │
+│  ├──────────────┤      ├──────────────┤      ├──────────────┤    │
+│  │ gpt-4o-mini  │      │ claude-3-5   │      │ gemini-pro   │    │
+│  │ gpt-4o       │      │ -sonnet      │      │ gemini-1.5   │    │
+│  │ gpt-3.5-turbo│      │ claude-3     │      │ -pro         │    │
+│  │ o1-mini      │      │ -haiku       │      │ gemini-pro   │    │
+│  │ o1-preview   │      │ claude-3     │      │ -vision      │    │
+│  │              │      │ -opus        │      │              │    │
+│  └──────────────┘      └──────────────┘      └──────────────┘    │
+│         │                      │                      │            │
+│         └──────────────────────┼──────────────────────┘            │
+│                                │                                   │
+│                      [AI Response]                                 │
+│                                │                                   │
+└────────────────────────────────┼───────────────────────────────────┘
+                                 │
+┌────────────────────────────────▼───────────────────────────────────┐
+│                    RESPONSE PROCESSING                              │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  1. Format Conversion                                               │
+│     - Plain text response                                           │
+│     - HTML conversion (newlines → <br/>)                            │
+│                                                                     │
+│  2. Metadata Addition                                               │
+│     - Request count                                                 │
+│     - Project details (if applicable)                               │
+│     - Workspace details                                             │
+│                                                                     │
+│  3. JSON Response Construction                                      │
+│     {                                                               │
+│       "response": "...",                                            │
+│       "response_html": "...",                                       │
+│       "count": n,                                                   │
+│       "project_detail": {...},                                      │
+│       "workspace_detail": {...}                                     │
+│     }                                                               │
+│                                                                     │
+└────────────────────────────────┬───────────────────────────────────┘
+                                 │
+                                 │ HTTP Response
+                                 │
+┌────────────────────────────────▼───────────────────────────────────┐
+│                    FRONTEND DISPLAY                                 │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  Pipeline 1: Insert into issue description editor                  │
+│  Pipeline 2: Display in AI assistant modal                         │
+│  Pipeline 3: Insert into text editor at cursor                     │
+│                                                                     │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Flow Comparison
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    PIPELINE COMPARISON                           │
+└─────────────────────────────────────────────────────────────────┘
+
+PIPELINE 1: Issue Description Generation
+──────────────────────────────────────────
+Input:
+  ├─ Source: Issue title field
+  ├─ Format: { task: "Generate...", prompt: "Issue title" }
+  └─ Endpoint: /ai-assistant/
+
+Processing:
+  ├─ Prompt: "Generate a proper description for this work item.\nIssue title"
+  └─ Tone: N/A (no tone control)
+
+Output:
+  ├─ Destination: Issue description editor
+  └─ Format: HTML with <br/> tags
+
+
+PIPELINE 2: General AI Assistant
+──────────────────────────────────────────
+Input:
+  ├─ Source: Modal text input + optional content
+  ├─ Format: { task: "User question", prompt: "Content or empty" }
+  └─ Endpoint: /ai-assistant/
+
+Processing:
+  ├─ Prompt: "User question\nContent (if any)"
+  └─ Tone: N/A (no tone control)
+
+Output:
+  ├─ Destination: Modal display
+  └─ Format: HTML in modal with copy button
+
+
+PIPELINE 3: Text Editor AI
+──────────────────────────────────────────
+Input:
+  ├─ Source: Editor selection + tone selection + query
+  ├─ Format: { task: "ASK_ANYTHING", text_input: "Query",
+  │            casual_score: 0-10, formal_score: 0-10 }
+  └─ Endpoint: /rephrase-grammar/
+
+Processing:
+  ├─ Prompt: "Query\nSelected text" + tone context
+  └─ Tone: Professional (0,10) | Casual (10,0) | Default (5,5)
+
+Output:
+  ├─ Destination: Editor at cursor position
+  └─ Format: HTML inserted directly
+```
+
+### Shared Infrastructure
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                  SHARED COMPONENTS                               │
+└─────────────────────────────────────────────────────────────────┘
+
+CONFIGURATION
+─────────────
+  ├─ LLM Provider Selection (OpenAI, Anthropic, Gemini)
+  ├─ Model Selection (per provider)
+  ├─ API Key Management (encrypted)
+  └─ Admin Configuration Panel
+
+
+RATE LIMITING
+─────────────
+  ├─ Global Limit: 50 requests/month/user
+  ├─ Scope: All pipelines combined
+  ├─ Storage: User model (ai_request_count)
+  └─ Error: HTTP 429 with message
+
+
+SECURITY
+─────────────
+  ├─ Permission Checks
+  │  ├─ Workspace: ADMIN or MEMBER
+  │  └─ Project: ADMIN or MEMBER
+  │
+  ├─ API Key Encryption
+  │  └─ is_encrypted: True
+  │
+  └─ Privacy Notice
+     └─ "Content shared with third-party AI service"
+
+
+SERVICE LAYER
+─────────────
+  ├─ AIService (packages/services/src/ai/ai.service.ts)
+  │  ├─ prompt()
+  │  └─ rephraseGrammar()
+  │
+  └─ AIService (apps/web/core/services/ai.service.ts)
+     ├─ createGptTask()
+     └─ performEditorTask()
+
+
+TYPE DEFINITIONS
+─────────────
+  ├─ IGptResponse (response format)
+  ├─ TTaskPayload (editor tasks)
+  ├─ AI_EDITOR_TASKS (task enum)
+  └─ TInstanceAIConfigurationKeys (config)
+```
+
+### Pipeline Selection Logic
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│                USER ACTION ROUTING                              │
+└────────────────────────────────────────────────────────────────┘
+
+User clicks "I'm feeling lucky"
+  │
+  └─> Pipeline 1: Issue Description Generation
+      ├─ Context: Issue creation/edit modal
+      ├─ Input: Issue title
+      └─> Endpoint: /ai-assistant/
+
+
+User opens AI Assistant modal
+  │
+  └─> Pipeline 2: General AI Assistant
+      ├─ Context: Any page with AI button
+      ├─ Input: User query + optional content
+      └─> Endpoint: /ai-assistant/
+
+
+User clicks "Ask Pi" in editor
+  │
+  └─> Pipeline 3: Text Editor AI
+      ├─ Context: Text editor (pages, descriptions)
+      ├─ Input: Query + selected text + tone
+      └─> Endpoint: /rephrase-grammar/
+```
+
+### Request Counter Flow
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│                  RATE LIMIT TRACKING                            │
+└────────────────────────────────────────────────────────────────┘
+
+User makes AI request (any pipeline)
+  │
+  ├─> Backend checks user.ai_request_count
+  │
+  ├─> IF count >= 50:
+  │   └─> Return HTTP 429
+  │       └─> Frontend shows: "You have exceeded the maximum
+  │                           number of requests"
+  │
+  └─> IF count < 50:
+      ├─> Process request
+      ├─> Increment user.ai_request_count
+      └─> Return response with new count
+```
+
+### Error Propagation
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│                  ERROR FLOW                                     │
+└────────────────────────────────────────────────────────────────┘
+
+[LLM Provider Error]
+  │
+  └─> Backend catches error
+      │
+      ├─> Rate Limit (429) → Pass through to frontend
+      ├─> API Error → Format error message
+      ├─> Timeout → Generic timeout message
+      └─> Network Error → Generic error message
+          │
+          └─> Frontend receives error
+              │
+              ├─> Pipeline 1: Toast notification
+              ├─> Pipeline 2: Modal error state
+              └─> Pipeline 3: Editor error state
+```
+
+### Configuration Flow
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│              ADMIN CONFIGURATION                                │
+└────────────────────────────────────────────────────────────────┘
+
+Admin accesses /admin/ai
+  │
+  ├─> Configure LLM_PROVIDER (openai/anthropic/gemini)
+  ├─> Configure LLM_MODEL (model name)
+  └─> Configure LLM_API_KEY (encrypted)
+      │
+      └─> Settings saved to instance config
+          │
+          └─> Applied to ALL workspaces
+              │
+              └─> Used by ALL three pipelines
+```
+
+### Summary
+
+**Three Pipelines, One System:**
+
+1. **Pipeline 1:** Focused, single-purpose (issue descriptions)
+2. **Pipeline 2:** Flexible, multi-purpose (general AI assistance)
+3. **Pipeline 3:** Context-aware with tone control (text editing)
+
+**Shared Resources:**
+- Single rate limit pool (50/month/user)
+- Same LLM provider configuration
+- Common backend processing logic
+- Unified security and permissions
+
+**Key Design Principles:**
+- Simple prompt construction (task + content)
+- No complex chains or multi-step processes
+- Direct LLM integration
+- Consistent error handling
+- User-friendly interfaces
+
+**Architecture Benefits:**
+- Easy to maintain (minimal code duplication)
+- Scalable (add new providers easily)
+- Secure (centralized permission checks)
+- Flexible (multiple use cases with same infrastructure)
+
