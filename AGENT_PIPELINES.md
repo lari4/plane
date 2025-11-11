@@ -288,3 +288,355 @@ response = {
 
 ---
 
+## Pipeline 2: General AI Assistant
+
+### Purpose
+Provide a versatile AI assistant that can handle any user query or content analysis task through a generic modal interface.
+
+### Use Case
+Users can open the AI assistant modal from various places in the application to:
+- Ask general questions
+- Analyze selected content
+- Perform custom transformations
+- Get help with any task
+
+### Pipeline Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        USER INTERACTION                          │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ SCENARIO A: With Content
+                                │ 1. User selects text/content
+                                │    Example: "function auth() { ... }"
+                                │
+                                │ 2. Opens AI Assistant modal
+                                │    Placeholder: "Tell AI what action to
+                                │                 perform on this content..."
+                                │
+                                │ 3. Enters instruction
+                                │    Example: "Find security issues"
+                                │
+                                │ OR
+                                │
+                                │ SCENARIO B: Without Content
+                                │ 1. Opens AI Assistant modal
+                                │    Placeholder: "Ask AI anything..."
+                                │
+                                │ 2. Enters question
+                                │    Example: "How do I implement OAuth?"
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    FRONTEND COMPONENT                            │
+│  File: apps/web/core/components/core/modals/                    │
+│        gpt-assistant-popover.tsx                                 │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ Data Prepared:
+                                │
+                                │ SCENARIO A (with content):
+                                │ {
+                                │   task: "Find security issues",
+                                │   prompt: "function auth() { ... }"
+                                │ }
+                                │
+                                │ SCENARIO B (no content):
+                                │ {
+                                │   task: "How do I implement OAuth?",
+                                │   prompt: ""
+                                │ }
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      SERVICE LAYER                               │
+│  File: apps/web/core/services/ai.service.ts                     │
+│  Method: createGptTask(workspaceSlug, data)                     │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ HTTP POST Request:
+                                │ Endpoint: /api/workspaces/{slug}/
+                                │           ai-assistant/
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    BACKEND API ENDPOINT                          │
+│  File: apps/api/plane/app/views/external/base.py                │
+│  Class: WorkspaceGPTIntegrationEndpoint                         │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Validate permissions
+                                │ 2. Check rate limit (50/month)
+                                │ 3. Extract parameters
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                   PROMPT CONSTRUCTION                            │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ SCENARIO A Construction:
+                                │ final_text =
+                                │   "Find security issues\n" +
+                                │   "function auth() { ... }"
+                                │
+                                │ SCENARIO B Construction:
+                                │ final_text =
+                                │   "How do I implement OAuth?\n"
+                                │
+                                │ Message Format:
+                                │ [{
+                                │   "role": "user",
+                                │   "content": final_text
+                                │ }]
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      LLM PROVIDER                                │
+│  Provider: OpenAI / Anthropic / Gemini                          │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ SCENARIO A Response:
+                                │ "Security Issues Found:
+                                │  1. No input validation
+                                │  2. Missing authentication check..."
+                                │
+                                │ SCENARIO B Response:
+                                │ "To implement OAuth, follow these steps:
+                                │  1. Register your app with provider
+                                │  2. Implement authorization endpoint..."
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                   RESPONSE PROCESSING                            │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Convert to HTML
+                                │ 2. Increment request counter
+                                │ 3. Add metadata
+                                │
+                                │ Response:
+                                │ {
+                                │   "response": "plain text",
+                                │   "response_html": "html",
+                                │   "count": 12
+                                │ }
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    FRONTEND DISPLAY                              │
+│  Component: gpt-assistant-popover.tsx                           │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Display response in modal
+                                │ 2. User can copy response
+                                │ 3. User can close or ask follow-up
+                                │
+                                ▼
+                          [AI Response Displayed]
+```
+
+### Data Flow Details
+
+**Step 1: Modal Opening**
+```typescript
+// State management
+const [content, setContent] = useState<string>("");  // Selected content
+const [prompt, setPrompt] = useState<string>("");    // User instruction
+const [response, setResponse] = useState<string>(""); // AI response
+
+// Dynamic placeholder
+const placeholder = content
+  ? "Tell AI what action to perform on this content..."
+  : "Ask AI anything...";
+```
+
+**Step 2: User Input Handling**
+```typescript
+// User types instruction/question
+const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+
+  if (!workspaceSlug || !prompt) return;
+
+  setIsSubmitting(true);
+
+  // Prepare request
+  const requestData = {
+    task: prompt,           // User's instruction
+    prompt: content || ""   // Selected content or empty
+  };
+}
+```
+
+**Step 3: Service Call Examples**
+
+**Example A: Content Analysis**
+```typescript
+await aiService.createGptTask(workspaceSlug, {
+  task: "Explain what this code does",
+  prompt: "const sum = (a, b) => a + b;"
+});
+
+// Backend receives:
+// final_text = "Explain what this code does\nconst sum = (a, b) => a + b;"
+```
+
+**Example B: General Question**
+```typescript
+await aiService.createGptTask(workspaceSlug, {
+  task: "What is the difference between REST and GraphQL?",
+  prompt: ""
+});
+
+// Backend receives:
+// final_text = "What is the difference between REST and GraphQL?\n"
+```
+
+**Step 4: Response Handling**
+```typescript
+.then((res) => {
+  setResponse(res.response_html);
+  // Display in modal
+})
+.catch((error) => {
+  if (error.status === 429) {
+    // Rate limit exceeded
+    setToast({
+      type: TOAST_TYPE.ERROR,
+      title: "Error!",
+      message: "You have exceeded the maximum number of requests.",
+    });
+  } else {
+    setInvalidResponse(true);
+  }
+})
+.finally(() => setIsSubmitting(false));
+```
+
+### Branching Logic
+
+```
+                    ┌─────────────────┐
+                    │  User Opens AI  │
+                    │    Assistant    │
+                    └────────┬────────┘
+                             │
+                ┌────────────┴────────────┐
+                │                         │
+       ┌────────▼────────┐       ┌───────▼────────┐
+       │  Has Selected   │       │  No Selected   │
+       │     Content     │       │     Content    │
+       └────────┬────────┘       └───────┬────────┘
+                │                        │
+    ┌───────────▼───────────┐  ┌─────────▼──────────┐
+    │ Placeholder:          │  │ Placeholder:       │
+    │ "Tell AI what action  │  │ "Ask AI anything..." │
+    │  to perform..."       │  │                    │
+    └───────────┬───────────┘  └─────────┬──────────┘
+                │                        │
+                │  User enters task      │
+                │                        │
+    ┌───────────▼───────────┐  ┌─────────▼──────────┐
+    │ Request:              │  │ Request:           │
+    │ {                     │  │ {                  │
+    │   task: "...",        │  │   task: "...",     │
+    │   prompt: "content"   │  │   prompt: ""       │
+    │ }                     │  │ }                  │
+    └───────────┬───────────┘  └─────────┬──────────┘
+                │                        │
+                └────────────┬───────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  Same Backend   │
+                    │   Processing    │
+                    └─────────────────┘
+```
+
+### Error Handling
+
+```
+┌─────────────────────┐
+│   Error Scenarios   │
+└─────────────────────┘
+         │
+         ├─ Rate Limit (429)
+         │  └─> Toast: "You have exceeded the maximum number of requests"
+         │       Modal stays open
+         │
+         ├─ Invalid Response
+         │  └─> setInvalidResponse(true)
+         │       Shows error state in modal
+         │
+         ├─ Network Error
+         │  └─> Caught in catch block
+         │       Shows generic error
+         │
+         ├─ Empty Prompt
+         │  └─> Early return (validation)
+         │       No API call made
+         │
+         └─ Missing Workspace
+            └─> Early return (validation)
+                No API call made
+```
+
+### Privacy Notice
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Privacy Warning (shown to user before first use)           │
+├─────────────────────────────────────────────────────────────┤
+│  "This feature uses external APIs. By using this, you       │
+│   agree to share content with third-party AI service        │
+│   provider."                                                 │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Key Files
+
+| Component | File Path | Purpose |
+|-----------|-----------|---------|
+| UI Component | `apps/web/core/components/core/modals/gpt-assistant-popover.tsx` | AI assistant modal interface |
+| Service (Generic) | `packages/services/src/ai/ai.service.ts` | Shared AI service (method: `prompt`) |
+| Service (Web) | `apps/web/core/services/ai.service.ts` | Web-specific AI service (method: `createGptTask`) |
+| API Endpoint | `apps/api/plane/app/views/external/base.py` | Backend endpoint handler |
+
+### Use Cases & Examples
+
+**Use Case 1: Code Review**
+```
+Input (task): "Review this code for best practices"
+Input (prompt): "function getData() { return fetch('/api/data'); }"
+
+Output: "Code Review:
+- Missing error handling
+- Should use async/await
+- No response validation..."
+```
+
+**Use Case 2: Text Improvement**
+```
+Input (task): "Make this more professional"
+Input (prompt): "hey, can u help me with this?"
+
+Output: "Hello, could you please assist me with this matter?"
+```
+
+**Use Case 3: General Question**
+```
+Input (task): "Explain microservices architecture"
+Input (prompt): ""
+
+Output: "Microservices architecture is a design pattern where..."
+```
+
+### Performance Characteristics
+
+- **Average Response Time:** 2-8 seconds (varies by query complexity)
+- **Rate Limit:** 50 requests per month per user
+- **Modal State:** Persists during API call
+- **Copy Feature:** One-click copy of AI response
+
+---
+
