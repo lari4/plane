@@ -640,3 +640,444 @@ Output: "Microservices architecture is a design pattern where..."
 
 ---
 
+## Pipeline 3: Text Editor AI with Tone Control
+
+### Purpose
+Provide AI-powered text editing capabilities within the editor with tone control, allowing users to adjust the formality level of AI responses.
+
+### Use Case
+Users working in the text editor can:
+- Ask AI to process selected text with specific tone
+- Transform text between casual and professional styles
+- Perform custom text operations with tone preferences
+- Get AI assistance while maintaining desired writing style
+
+### Pipeline Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        USER INTERACTION                          │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. User selects text in editor
+                                │    Example: "hey this is cool"
+                                │
+                                │ 2. Opens "Ask Pi" menu
+                                │
+                                │ 3. Selects tone:
+                                │    - Default (balanced)
+                                │    - Professional 💼
+                                │    - Casual 😃
+                                │
+                                │ 4. Enters instruction
+                                │    Placeholder: "Tell Pi what to do..."
+                                │    Example: "Make this sound better"
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    FRONTEND COMPONENT                            │
+│  File: apps/web/ce/components/pages/editor/ai/menu.tsx          │
+│        apps/web/ce/components/pages/editor/ai/                  │
+│        ask-pi-menu.tsx                                           │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ Tone Processing:
+                                │
+                                │ IF tone === "professional":
+                                │   casual_score = 0
+                                │   formal_score = 10
+                                │
+                                │ ELSE IF tone === "casual":
+                                │   casual_score = 10
+                                │   formal_score = 0
+                                │
+                                │ ELSE (default):
+                                │   casual_score = 5
+                                │   formal_score = 5
+                                │
+                                │ Data Prepared:
+                                │ {
+                                │   task: AI_EDITOR_TASKS.ASK_ANYTHING,
+                                │   text_input: "Make this sound better",
+                                │   casual_score: 0,
+                                │   formal_score: 10
+                                │ }
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      SERVICE LAYER                               │
+│  File: apps/web/core/services/ai.service.ts                     │
+│  Method: performEditorTask(workspaceSlug, data)                 │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ HTTP POST Request:
+                                │ Endpoint: /api/workspaces/{slug}/
+                                │           rephrase-grammar/
+                                │
+                                │ NOTE: Different endpoint than other
+                                │       pipelines! This one supports
+                                │       tone parameters.
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    BACKEND API ENDPOINT                          │
+│  File: apps/api/plane/app/views/external/base.py                │
+│  (Endpoint handling for tone-aware requests)                    │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Validate permissions
+                                │ 2. Check rate limit
+                                │ 3. Extract parameters:
+                                │    - task
+                                │    - text_input
+                                │    - casual_score (optional)
+                                │    - formal_score (optional)
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                   PROMPT CONSTRUCTION                            │
+│  (Tone parameters influence LLM behavior)                       │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ Prompt includes tone context:
+                                │
+                                │ For Professional (formal_score=10):
+                                │ "Make this sound better
+                                │  [Use formal, professional tone]
+                                │  hey this is cool"
+                                │
+                                │ For Casual (casual_score=10):
+                                │ "Make this sound better
+                                │  [Use casual, friendly tone]
+                                │  This functionality requires..."
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      LLM PROVIDER                                │
+│  Provider: OpenAI / Anthropic / Gemini                          │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ Professional Response:
+                                │ "This feature demonstrates
+                                │  impressive capabilities."
+                                │
+                                │ Casual Response:
+                                │ "This feature is really awesome!"
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                   RESPONSE PROCESSING                            │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Convert to HTML
+                                │ 2. Increment request counter
+                                │ 3. Format for editor
+                                │
+                                │ Response:
+                                │ {
+                                │   "response": "plain text",
+                                │   "response_html": "html formatted"
+                                │ }
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    FRONTEND DISPLAY                              │
+│  Component: Editor with AI response                             │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                │ 1. Replace selected text or
+                                │ 2. Insert at cursor position
+                                │ 3. User can continue editing
+                                │
+                                ▼
+                        [Text Updated in Editor]
+```
+
+### Tone Selection Flow
+
+```
+                    ┌─────────────────┐
+                    │  User Selects   │
+                    │   "Ask Pi"      │
+                    └────────┬────────┘
+                             │
+            ┌────────────────┼────────────────┐
+            │                │                │
+    ┌───────▼──────┐  ┌──────▼──────┐  ┌─────▼──────┐
+    │   Default    │  │ Professional│  │   Casual   │
+    │   (No Icon)  │  │     💼      │  │     😃     │
+    └───────┬──────┘  └──────┬──────┘  └─────┬──────┘
+            │                │                │
+    ┌───────▼──────┐  ┌──────▼──────┐  ┌─────▼──────┐
+    │ casual: 5    │  │ casual: 0   │  │ casual: 10 │
+    │ formal: 5    │  │ formal: 10  │  │ formal: 0  │
+    └───────┬──────┘  └──────┬──────┘  └─────┬──────┘
+            │                │                │
+            └────────────────┼────────────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  User Enters    │
+                    │  Instruction    │
+                    └────────┬────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  API Request    │
+                    │  with Tone      │
+                    │  Parameters     │
+                    └─────────────────┘
+```
+
+### Data Flow Details
+
+**Step 1: Tone Selection**
+```typescript
+// From apps/web/ce/components/pages/editor/ai/menu.tsx
+
+const handleAskPi = (tone?: "professional" | "casual") => {
+  let casual_score = 5;
+  let formal_score = 5;
+
+  if (tone === "professional") {
+    casual_score = 0;
+    formal_score = 10;
+  } else if (tone === "casual") {
+    casual_score = 10;
+    formal_score = 0;
+  }
+
+  onAskPi(casual_score, formal_score);
+};
+```
+
+**Step 2: Query Input**
+```typescript
+// From apps/web/ce/components/pages/editor/ai/ask-pi-menu.tsx
+
+const [query, setQuery] = useState("");
+const [casualScore, setCasualScore] = useState(5);
+const [formalScore, setFormalScore] = useState(5);
+
+// Placeholder
+const placeholder = "Tell Pi what to do...";
+
+// Loading state
+const loadingText = "Pi is generating response";
+```
+
+**Step 3: Service Call with Tone**
+```typescript
+const handleSubmit = async () => {
+  if (!query || !workspaceSlug) return;
+
+  setIsGenerating(true);
+
+  try {
+    const response = await aiService.performEditorTask(
+      workspaceSlug.toString(),
+      {
+        task: AI_EDITOR_TASKS.ASK_ANYTHING,
+        text_input: query,
+        casual_score: casualScore,
+        formal_score: formalScore,
+      }
+    );
+
+    // Insert response into editor
+    onResponse(response.response_html);
+  } catch (error) {
+    // Error handling
+  } finally {
+    setIsGenerating(false);
+  }
+};
+```
+
+**Step 4: Request Payload Structure**
+```typescript
+// Type definition from packages/services/src/ai/ai.service.ts
+type TTaskPayload = {
+  casual_score?: number;    // 0-10 (0=formal, 10=casual)
+  formal_score?: number;    // 0-10 (0=casual, 10=formal)
+  task: AI_EDITOR_TASKS;    // ASK_ANYTHING
+  text_input: string;       // User query + selected text
+};
+
+// Example payload for professional tone:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Make this more formal\nhey this is cool",
+  casual_score: 0,
+  formal_score: 10
+}
+```
+
+### Tone Transformation Examples
+
+**Example 1: Casual → Professional**
+```
+Input Text: "hey this is pretty cool tbh"
+Tone: Professional (💼)
+User Query: "Make this sound more professional"
+
+Request:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Make this sound more professional\nhey this is pretty cool tbh",
+  casual_score: 0,
+  formal_score: 10
+}
+
+AI Response:
+"This feature demonstrates impressive capabilities and functionality."
+```
+
+**Example 2: Professional → Casual**
+```
+Input Text: "The implementation of this functionality requires comprehensive analysis"
+Tone: Casual (😃)
+User Query: "Make this friendlier"
+
+Request:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Make this friendlier\nThe implementation of this functionality requires comprehensive analysis",
+  casual_score: 10,
+  formal_score: 0
+}
+
+AI Response:
+"So to get this feature working, we need to look at it more closely"
+```
+
+**Example 3: Balanced Tone**
+```
+Input Text: "This needs improvement"
+Tone: Default (balanced)
+User Query: "Expand this into a full paragraph"
+
+Request:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Expand this into a full paragraph\nThis needs improvement",
+  casual_score: 5,
+  formal_score: 5
+}
+
+AI Response:
+"This section requires further refinement to meet the expected standards.
+We should review the current implementation and identify areas where
+improvements can be made."
+```
+
+### Tone Score Matrix
+
+```
+┌──────────────┬──────────────┬──────────────┬─────────────────┐
+│ Tone Preset  │ Casual Score │ Formal Score │ Use Case        │
+├──────────────┼──────────────┼──────────────┼─────────────────┤
+│ Default      │      5       │      5       │ Balanced output │
+│              │              │              │ Most versatile  │
+├──────────────┼──────────────┼──────────────┼─────────────────┤
+│ Professional │      0       │     10       │ Business docs   │
+│     💼       │              │              │ Formal reports  │
+├──────────────┼──────────────┼──────────────┼─────────────────┤
+│ Casual       │     10       │      0       │ Friendly msgs   │
+│     😃       │              │              │ Blog posts      │
+└──────────────┴──────────────┴──────────────┴─────────────────┘
+```
+
+### Key Differences from Other Pipelines
+
+| Aspect | Editor AI Pipeline | Other Pipelines |
+|--------|-------------------|-----------------|
+| **Endpoint** | `/rephrase-grammar/` | `/ai-assistant/` |
+| **Tone Control** | Yes (casual/formal scores) | No |
+| **Request Type** | `TTaskPayload` | `{ task, prompt }` |
+| **Integration** | Inline editor | Modal dialogs |
+| **Task Type** | Fixed (`ASK_ANYTHING`) | User-defined string |
+| **Response Handling** | Direct editor insertion | Modal display |
+
+### Error Handling
+
+```
+┌─────────────────────┐
+│   Error Scenarios   │
+└─────────────────────┘
+         │
+         ├─ Empty Query
+         │  └─> Early return, no API call
+         │
+         ├─ Missing Workspace
+         │  └─> Early return, no API call
+         │
+         ├─ Rate Limit (429)
+         │  └─> Toast: Rate limit message
+         │       Editor state preserved
+         │
+         ├─ API Error
+         │  └─> Caught in catch block
+         │       Show error state
+         │
+         └─ Network Error
+            └─> Generic error handling
+                User can retry
+```
+
+### Key Files
+
+| Component | File Path | Purpose |
+|-----------|-----------|---------|
+| AI Menu | `apps/web/ce/components/pages/editor/ai/menu.tsx` | Tone selection menu |
+| Ask Pi Menu | `apps/web/ce/components/pages/editor/ai/ask-pi-menu.tsx` | Query input interface |
+| Service | `apps/web/core/services/ai.service.ts` | Editor task service (method: `performEditorTask`) |
+| Service (Package) | `packages/services/src/ai/ai.service.ts` | Shared service (method: `rephraseGrammar`) |
+| Constants | `apps/web/ce/constants/ai.ts` | Task types and loading texts |
+| Types | `packages/types/src/ai.ts` | Type definitions |
+
+### UI Components
+
+**Loading State:**
+```typescript
+// From apps/web/ce/constants/ai.ts
+const LOADING_TEXTS = {
+  [AI_EDITOR_TASKS.ASK_ANYTHING]: "Pi is generating response",
+};
+```
+
+**Tone Icons:**
+- **Professional:** 💼 (Briefcase)
+- **Casual:** 😃 (Smile)
+- **Default:** No icon
+
+**Placeholder:**
+```typescript
+placeholder = "Tell Pi what to do..."
+```
+
+### Performance Characteristics
+
+- **Average Response Time:** 2-6 seconds
+- **Rate Limit:** 50 requests per month per user (shared with other AI features)
+- **Editor State:** Preserved during API call
+- **Tone Processing:** No additional latency
+- **Integration:** Seamless with editor workflow
+
+### Use Cases
+
+1. **Documentation Writing:**
+   - Use Professional tone for technical docs
+   - Use Balanced for general documentation
+   - Use Casual for blog posts
+
+2. **Communication:**
+   - Convert formal emails to casual messages
+   - Make casual notes more professional
+   - Adjust tone for different audiences
+
+3. **Content Refinement:**
+   - Improve clarity while maintaining tone
+   - Expand brief notes into full paragraphs
+   - Summarize long text with specific tone
+
+---
+
