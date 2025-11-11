@@ -685,3 +685,387 @@ loadingText = "Pi is generating response"
 
 ---
 
+## 5. API System Prompts
+
+### 5.1 Backend API Endpoints
+
+**Description:** The backend provides two main API endpoints for AI functionality - one at project level and one at workspace level. Both endpoints process prompts in the same way but differ in scope.
+
+**Locations:**
+- Endpoint Views: `apps/api/plane/app/views/external/base.py`
+- URL Configuration: `apps/api/plane/app/urls/external.py`
+
+**Available Endpoints:**
+
+```python
+# Project-level AI Assistant
+POST /api/workspaces/<slug>/projects/<project_id>/ai-assistant/
+
+# Workspace-level AI Assistant
+POST /api/workspaces/<slug>/ai-assistant/
+
+# Editor-specific AI (tone control)
+POST /api/workspaces/<slug>/rephrase-grammar/
+```
+
+**Endpoint Classes:**
+
+```python
+# From apps/api/plane/app/views/external/base.py
+
+class GPTIntegrationEndpoint(BaseAPIView):
+    """
+    Project-level GPT integration
+    Requires: ADMIN or MEMBER role at project level
+    """
+    permission_classes = [
+        ProjectBasePermission,
+    ]
+
+    def post(self, request, slug, project_id):
+        # Processes AI requests for a specific project
+        pass
+
+
+class WorkspaceGPTIntegrationEndpoint(BaseAPIView):
+    """
+    Workspace-level GPT integration
+    Requires: ADMIN or MEMBER role at workspace level
+    """
+    permission_classes = [
+        WorkspaceBasePermission,
+    ]
+
+    def post(self, request, slug):
+        # Processes AI requests for entire workspace
+        pass
+```
+
+### 5.2 Prompt Processing Logic
+
+**Description:** The backend concatenates the task and prompt parameters before sending to the LLM. This is the core prompt construction logic.
+
+**Location:** `apps/api/plane/app/views/external/base.py`
+
+**Prompt Construction:**
+
+```python
+def get_llm_response(task: str, prompt: str, api_key: str, model: str, provider: str):
+    """
+    Helper function to get LLM completion response
+
+    Args:
+        task: The instruction/task for the AI
+        prompt: The content to process (can be empty string)
+        api_key: LLM provider API key
+        model: Model name (e.g., "gpt-4o-mini")
+        provider: Provider name ("openai", "anthropic", "gemini")
+
+    Returns:
+        Response from the LLM
+    """
+
+    # CRITICAL: This is how the final prompt is constructed
+    final_text = task + "\n" + prompt
+
+    # Creates message in standard chat format
+    messages = [
+        {
+            "role": "user",
+            "content": final_text
+        }
+    ]
+
+    # Send to configured LLM provider
+    # (OpenAI, Anthropic, or Gemini)
+    response = send_to_llm_provider(messages, api_key, model, provider)
+
+    return response
+```
+
+**Key Points:**
+- Task and prompt are always concatenated with a newline character
+- Format: `"{task}\n{prompt}"`
+- Both empty strings and content are handled
+- No system prompts are added by the application
+- The LLM provider's default behavior is relied upon
+
+**Example Transformations:**
+
+```python
+# Example 1: Issue description generation
+task = "Generate a proper description for this work item."
+prompt = "Add dark mode support"
+
+final_prompt = "Generate a proper description for this work item.\nAdd dark mode support"
+
+# Example 2: General AI assistant with content
+task = "Summarize this in bullet points"
+prompt = "Long article text here..."
+
+final_prompt = "Summarize this in bullet points\nLong article text here..."
+
+# Example 3: General AI assistant without content
+task = "What are best practices for API design?"
+prompt = ""
+
+final_prompt = "What are best practices for API design?\n"
+```
+
+### 5.3 Request/Response Flow
+
+**Description:** Complete flow from frontend to backend to LLM and back.
+
+**Request Flow:**
+
+```
+┌─────────────┐
+│   Frontend  │
+│   Component │
+└──────┬──────┘
+       │
+       │ HTTP POST { task, prompt }
+       │
+       ▼
+┌─────────────────────────────────┐
+│   API Endpoint                  │
+│   - GPTIntegrationEndpoint      │
+│   - WorkspaceGPTIntegration     │
+└──────┬──────────────────────────┘
+       │
+       │ Validate permissions
+       │ Extract parameters
+       │
+       ▼
+┌─────────────────────────────────┐
+│   Prompt Construction           │
+│   final_text = task + "\n" +    │
+│                prompt            │
+└──────┬──────────────────────────┘
+       │
+       │ Send to LLM Provider
+       │
+       ▼
+┌─────────────────────────────────┐
+│   LLM Provider                  │
+│   - OpenAI                      │
+│   - Anthropic                   │
+│   - Google Gemini               │
+└──────┬──────────────────────────┘
+       │
+       │ AI Response (text)
+       │
+       ▼
+┌─────────────────────────────────┐
+│   Response Formatting           │
+│   - Convert to HTML             │
+│   - Add metadata                │
+│   - Count requests              │
+└──────┬──────────────────────────┘
+       │
+       │ HTTP Response
+       │
+       ▼
+┌─────────────┐
+│   Frontend  │
+│   Display   │
+└─────────────┘
+```
+
+**Response Format:**
+
+```typescript
+interface IGptResponse {
+  response: string;          // Plain text response from LLM
+  response_html: string;     // HTML formatted (newlines → <br/>)
+  count: number;             // User's total AI request count
+  project_detail: {          // Project metadata (if applicable)
+    id: string;
+    name: string;
+    // ...
+  };
+  workspace_detail: {        // Workspace metadata
+    id: string;
+    name: string;
+    // ...
+  };
+}
+```
+
+### 5.4 Admin Configuration Interface
+
+**Description:** Admin panel for configuring AI settings across all workspaces.
+
+**Location:** `apps/admin/app/(all)/(dashboard)/ai/`
+
+**Configuration Form:**
+
+```typescript
+// From apps/admin/app/(all)/(dashboard)/ai/form.tsx
+
+interface IFormData {
+  LLM_MODEL: string;      // Model name
+  LLM_API_KEY: string;    // API key (encrypted)
+}
+
+// Form fields:
+1. LLM_MODEL
+   - Type: Text input
+   - Placeholder: "gpt-4o-mini"
+   - Description: "Choose an OpenAI engine"
+   - Help Link: https://platform.openai.com/docs/models/overview
+
+2. LLM_API_KEY
+   - Type: Password input
+   - Placeholder: "sk-asddassdfasdefqsdfasd23das3dasdcasd"
+   - Description: Link to https://platform.openai.com/api-keys
+   - Encrypted: true
+```
+
+**Admin Page Content:**
+
+```typescript
+// From apps/admin/app/(all)/(dashboard)/ai/page.tsx
+
+Title: "AI features for all your workspaces"
+
+Description:
+"Configure your AI API credentials so Plane AI features are
+turned on for all your workspaces."
+
+Features:
+- Centralized configuration for all workspaces
+- Encrypted API key storage
+- Support for multiple LLM providers
+- Model selection
+```
+
+### 5.5 Type Definitions
+
+**Backend Types:**
+```python
+# From apps/api/plane/utils/instance_config_variables/core.py
+
+llm_config_variables = [
+    {
+        "key": "LLM_API_KEY",
+        "value": str,
+        "category": "AI",
+        "is_encrypted": True,
+    },
+    {
+        "key": "LLM_PROVIDER",
+        "value": str,  # "openai" | "anthropic" | "gemini"
+        "category": "AI",
+        "is_encrypted": False,
+    },
+    {
+        "key": "LLM_MODEL",
+        "value": str,  # Model name based on provider
+        "category": "AI",
+        "is_encrypted": False,
+    },
+]
+```
+
+**Frontend Types:**
+```typescript
+// From packages/types/src/instance/ai.ts
+export type TInstanceAIConfigurationKeys = "LLM_API_KEY" | "LLM_MODEL";
+
+// From packages/types/src/ai.ts
+export interface IGptResponse {
+  response: string;
+  response_html: string;
+  count: number;
+  project_detail: IProjectLite;
+  workspace_detail: IWorkspaceLite;
+}
+
+// From packages/constants/src/ai.ts
+export enum AI_EDITOR_TASKS {
+  ASK_ANYTHING = "ASK_ANYTHING",
+}
+
+// From packages/services/src/ai/ai.service.ts
+export type TTaskPayload = {
+  casual_score?: number;
+  formal_score?: number;
+  task: AI_EDITOR_TASKS;
+  text_input: string;
+};
+```
+
+### 5.6 Rate Limiting & Security
+
+**Rate Limiting:**
+- **Limit:** 50 requests per month per user
+- **Scope:** Per user across all workspaces
+- **HTTP Status:** 429 (Too Many Requests)
+- **Error Message:** "You have exceeded the maximum number of requests."
+
+**Security & Privacy:**
+- API keys are encrypted in database (`is_encrypted: True`)
+- User consent notice before using AI features
+- Permission checks (ADMIN or MEMBER role required)
+- Content is sent to third-party AI providers (disclosed to users)
+
+**Permissions:**
+```python
+# Project-level endpoint
+permission_classes = [ProjectBasePermission]
+# Required: User must be ADMIN or MEMBER of the project
+
+# Workspace-level endpoint
+permission_classes = [WorkspaceBasePermission]
+# Required: User must be ADMIN or MEMBER of the workspace
+```
+
+**Environment Variables:**
+```bash
+# Core AI configuration
+LLM_PROVIDER=openai          # or "anthropic", "gemini"
+LLM_MODEL=gpt-4o-mini        # Model name
+LLM_API_KEY=sk-xxxxx         # API key (encrypted)
+
+# Deprecated (use LLM_MODEL instead)
+GPT_ENGINE=gpt-3.5-turbo
+OPENAI_API_KEY=sk-xxxxx
+OPENAI_API_BASE=https://api.openai.com/v1
+```
+
+---
+
+## Summary
+
+This Plane application implements a flexible AI system with the following characteristics:
+
+**Architecture:**
+- Multi-provider support (OpenAI, Anthropic, Google Gemini)
+- Simple prompt construction (task + prompt)
+- No complex system prompts or chains
+- Direct LLM API integration
+
+**Features:**
+1. Auto-generate issue descriptions
+2. General AI assistant for any content
+3. Text editing with tone control (casual/professional)
+
+**Prompt Pattern:**
+All prompts follow the same basic pattern:
+```
+{task instruction}
+{content to process}
+```
+
+**Rate Limits:**
+- 50 requests per user per month
+- Enforced at API level
+- Clear error messages
+
+**Configuration:**
+- Centralized admin panel
+- Per-instance settings
+- Encrypted API keys
+- Multiple model options per provider
+
