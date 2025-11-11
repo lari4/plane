@@ -435,3 +435,253 @@ export class AIService extends APIService {
 
 ---
 
+## 4. Text Editing with Tone Control
+
+### 4.1 "Ask Pi" Editor AI Menu
+
+**Description:** An AI-powered text editor feature called "Ask Pi" that allows users to perform various operations on selected text with tone control. Users can adjust the formality level of AI responses from casual to professional.
+
+**Location:** `apps/web/ce/components/pages/editor/ai/menu.tsx`
+
+**Use Cases:**
+- Text transformation with specific tone
+- Content refinement (casual or professional)
+- Custom text operations via AI
+- Context-aware text editing
+
+**Available AI Tasks:**
+```typescript
+// From packages/constants/src/ai.ts and apps/web/ce/constants/ai.ts
+export enum AI_EDITOR_TASKS {
+  ASK_ANYTHING = "ASK_ANYTHING",
+}
+
+export const LOADING_TEXTS = {
+  [AI_EDITOR_TASKS.ASK_ANYTHING]: "Pi is generating response",
+};
+```
+
+**Tone Control Options:**
+
+The system uses two score parameters to control tone:
+- `casual_score`: 0-10 (0 = formal, 10 = casual)
+- `formal_score`: 0-10 (0 = casual, 10 = formal)
+
+**Three Tone Presets:**
+
+```typescript
+1. Default (Balanced)
+   - casual_score: 5
+   - formal_score: 5
+   - No icon
+
+2. Professional 💼
+   - casual_score: 0
+   - formal_score: 10
+   - Icon: Briefcase
+
+3. Casual 😃
+   - casual_score: 10
+   - formal_score: 0
+   - Icon: Smile
+```
+
+**API Endpoint:** `POST /api/workspaces/{workspaceSlug}/rephrase-grammar/`
+
+**Request Payload Type:**
+```typescript
+export type TTaskPayload = {
+  casual_score?: number;    // Optional: 0-10 (0=formal, 10=casual)
+  formal_score?: number;    // Optional: 0-10 (0=casual, 10=formal)
+  task: AI_EDITOR_TASKS;    // Required: ASK_ANYTHING
+  text_input: string;       // Required: The text to process
+};
+```
+
+**User Interaction Flow:**
+
+1. User selects text in the editor
+2. User clicks "Ask Pi" button or uses keyboard shortcut
+3. Menu appears with tone options (Default, Professional 💼, Casual 😃)
+4. User selects a tone
+5. Input field appears: "Tell Pi what to do..."
+6. User types their instruction
+7. AI processes with selected tone
+8. Response appears in the editor
+
+**Prompt Structure:**
+
+```typescript
+// Example 1: Professional tone
+{
+  task: "ASK_ANYTHING",
+  text_input: "hey can u make this sound better",
+  casual_score: 0,
+  formal_score: 10
+}
+
+// Example 2: Casual tone
+{
+  task: "ASK_ANYTHING",
+  text_input: "Transform this technical documentation into a friendly blog post",
+  casual_score: 10,
+  formal_score: 0
+}
+
+// Example 3: Balanced (default)
+{
+  task: "ASK_ANYTHING",
+  text_input: "Summarize this paragraph",
+  casual_score: 5,
+  formal_score: 5
+}
+```
+
+**Code Implementation:**
+
+```typescript
+// From apps/web/ce/components/pages/editor/ai/menu.tsx
+const handleAskPi = (tone?: "professional" | "casual") => {
+  let casual_score = 5;
+  let formal_score = 5;
+
+  if (tone === "professional") {
+    casual_score = 0;
+    formal_score = 10;
+  } else if (tone === "casual") {
+    casual_score = 10;
+    formal_score = 0;
+  }
+
+  onAskPi(casual_score, formal_score);
+};
+
+// From apps/web/ce/components/pages/editor/ai/ask-pi-menu.tsx
+const handleSubmit = async () => {
+  if (!query || !workspaceSlug) return;
+
+  setIsGenerating(true);
+
+  try {
+    const response = await aiService.performEditorTask(
+      workspaceSlug.toString(),
+      {
+        task: AI_EDITOR_TASKS.ASK_ANYTHING,
+        text_input: query,
+        casual_score: casualScore,
+        formal_score: formalScore,
+      }
+    );
+
+    // Insert response into editor
+    onResponse(response.response_html);
+  } catch (error) {
+    // Error handling
+  } finally {
+    setIsGenerating(false);
+  }
+};
+```
+
+**Service Layer:**
+
+```typescript
+// From packages/services/src/ai/ai.service.ts
+export class AIService extends APIService {
+  async rephraseGrammar(
+    workspaceSlug: string,
+    data: TTaskPayload
+  ): Promise<any> {
+    return this.post(
+      `/api/workspaces/${workspaceSlug}/rephrase-grammar/`,
+      data
+    )
+    .then((response) => response?.data)
+    .catch((error) => {
+      throw error?.response;
+    });
+  }
+}
+
+// From apps/web/core/services/ai.service.ts
+export class AIService extends APIService {
+  async performEditorTask(
+    workspaceSlug: string,
+    data: TTaskPayload
+  ): Promise<any> {
+    return this.post(
+      `/api/workspaces/${workspaceSlug}/rephrase-grammar/`,
+      data
+    )
+    .then((response) => response?.data)
+    .catch((error) => {
+      throw error?.response?.data;
+    });
+  }
+}
+```
+
+**Example Usage Scenarios:**
+
+**Scenario 1: Make Text More Professional**
+```
+Selected Text: "hey this feature is pretty cool tbh"
+User Action: Select Professional tone (💼)
+User Query: "Make this sound more professional"
+
+Request to API:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Make this sound more professional\nhey this feature is pretty cool tbh",
+  casual_score: 0,
+  formal_score: 10
+}
+
+Possible AI Response:
+"This feature demonstrates impressive capabilities and functionality."
+```
+
+**Scenario 2: Make Text More Casual**
+```
+Selected Text: "The implementation of this functionality requires..."
+User Action: Select Casual tone (😃)
+User Query: "Make this friendlier"
+
+Request to API:
+{
+  task: "ASK_ANYTHING",
+  text_input: "Make this friendlier\nThe implementation of this functionality requires...",
+  casual_score: 10,
+  formal_score: 0
+}
+
+Possible AI Response:
+"So, to get this feature working, you'll need to..."
+```
+
+**UI Elements:**
+
+```typescript
+// Placeholder text
+placeholder = "Tell Pi what to do..."
+
+// Loading message
+loadingText = "Pi is generating response"
+
+// Menu items
+- "Ask Pi" (Default tone)
+- "Ask Pi" + 💼 (Professional)
+- "Ask Pi" + 😃 (Casual)
+```
+
+**Features:**
+- Three tone presets for different contexts
+- Context-aware (uses selected text)
+- Inline editor integration
+- Real-time response insertion
+- Clear visual indicators (icons) for tone selection
+
+**Rate Limiting:** Subject to the same 50 requests per month per user limit as other AI features.
+
+---
+
